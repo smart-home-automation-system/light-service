@@ -364,9 +364,12 @@ Claude implements its tasks here ("zajmij się HAS-n"), as in blinds-service and
     `sensor-silent-after` (PT30M); **a BLU Motion by the last packet a gateway heard of its device** (HAS-529) after
     `battery-silent-after` (PT24H) - the `last_updated_ts` of its `bthomedevice`, read with the gateway every five
     minutes (`OccupancyReads`), and of every status topic of its motion and lux, the newest of all. Every packet moves it, a motion or not: a BLU Motion
-    sends packets without a motion too (sampled 2026-11-27, SBMO-003Z fw v1.0.23: every one of the eight sent one;
-    in a room in use a packet every few to some tens of minutes, in the unused sanctum 102 none for more than 2 h after
-    one at 20:09 - its whole interval is checked against the 24 h of the threshold after the deploy), while its `bthomesensor` components (motion, lux) change only
+    sends packets without a motion too. **The cadence** (measured 2026-11-27 21:27 - 11-28 21:36 house time, all eight sensors,
+    SBMO-003Z fw v1.0.23, the `bthomedevice` of their gateways read every 10 min): a sensor with nothing to report
+    sends one packet **7 h after its last one**, to the minute (95 and 102 twice in a row each: 7.00 h, a packet id
+    one up, motion and lux unchanged); a motion or a change of the lux resets the count. So no healthy sensor was
+    silent longer than 7.0 h (the longest age seen 7.0 h, the busy rooms 2.6 - 6.3 h), and `battery-silent-after`
+    (PT24H) is three missed heartbeats with a margin - kept. While its `bthomesensor` components (motion, lux) change only
     with their value - sensor 102 of the unused sanctum had a device packet an hour old and a motion of 46 h
     (2026-11-27), alerted every hour until HAS-529. Never by the time a report was taken - after a start an old
     motion would look fresh. One never heard since the start counts from the start. Its reminder is
