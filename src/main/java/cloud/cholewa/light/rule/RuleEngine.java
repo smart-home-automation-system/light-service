@@ -370,7 +370,7 @@ public class RuleEngine {
     private record LightState(Light light, LightStatus status) {
     }
 
-    //what started a decision: a fresh motion releases a failed command at once, the pass after a while (HAS-583)
+    //HAS-583, what started a decision: a fresh motion releases a failed command at once, the pass after a while
     private enum Trigger {
         MOTION,
         PASS
