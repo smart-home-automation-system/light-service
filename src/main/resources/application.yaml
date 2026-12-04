@@ -108,6 +108,10 @@ light:
     # how long a BLU Motion that reported a motion and never its end still counts as moving (HAS-349): it
     # sends the start and the clear of a motion, and a lost clear must not keep a room occupied for good
     motion-held-at-most: PT60M
+  # the rules engine (HAS-583): a command of the rules that failed in the driver holds its light against the
+  # pass of every minute this long (a fresh motion releases it at once); 1 to 60 min
+  rules:
+    retry-failed-after: PT5M
   # the empty house (HAS-263): how long nobody is at home before the service acts - the lights left on
   # by day, the presence simulation by night; enabled false keeps it from acting, it is still watched
   empty-house:

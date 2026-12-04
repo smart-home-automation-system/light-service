@@ -5,6 +5,7 @@ import cloud.cholewa.commons.scheduling.ScheduledPass;
 import cloud.cholewa.home.model.RoomName;
 import cloud.cholewa.light.database.model.RuleRunEntity;
 import cloud.cholewa.light.config.EmptyHouseProperties;
+import cloud.cholewa.light.config.RulesProperties;
 import cloud.cholewa.light.database.repository.RuleRunRepository;
 import cloud.cholewa.light.emptyhouse.HouseState;
 import cloud.cholewa.light.error.LightException;
@@ -55,7 +56,9 @@ import java.util.function.Function;
 //exception (HAS-295, owner 2026-10-20): an Eaton light that answered the status request of
 //EatonCommandConfirmation with its state from before the command did not take it, and may get the command
 //once more; after a second such answer nothing more is sent until the light reports a change, so a broken
-//actuator gets two commands at most
+//actuator gets two commands at most. A command that failed in the driver on a confirmed light (HAS-583: a
+//Shelly light that timed out) does not wait for a change, which a light only the rules switch never reports:
+//a fresh motion releases it at once, the pass once it is older than light.rules.retry-failed-after
 @Slf4j
 @Component
 @RequiredArgsConstructor
@@ -80,6 +83,7 @@ public class RuleEngine {
     private final RuleRunRepository ruleRunRepository;
     private final HouseState houseState;
     private final EmptyHouseProperties emptyHouseProperties;
+    private final RulesProperties rulesProperties;
     private final Clock clock;
 
     private final Map<Long, LocalDateTime> commandedAt = new ConcurrentHashMap<>();
@@ -89,6 +93,9 @@ public class RuleEngine {
     //(HAS-308): the mark holds while the AMX is away - one refused command, not one a minute - and goes once
     //the light is confirmed again, so its state is judged anew
     private final Map<Long, LocalDateTime> waitingForAmx = new ConcurrentHashMap<>();
+    //the confirmed lights whose command failed in the driver, with the mark of that command (HAS-583): the
+    //mark goes at the next fresh motion of the room, or at a pass once it is older than retry-failed-after
+    private final Map<Long, LocalDateTime> failedCommand = new ConcurrentHashMap<>();
     private final Map<RoomName, LocalDateTime> skipLoggedAt = new ConcurrentHashMap<>();
     //zero in the tests
     Duration settleDelay = SETTLE;
@@ -134,7 +141,8 @@ public class RuleEngine {
                 return Mono.empty();
             }
             (settleDelay.isZero() ? Mono.<Void>empty() : Mono.delay(settleDelay).then())
-                .then(Mono.defer(() -> decide(room, rule, snapshot -> RuleEvaluator.motion(snapshot, now()))))
+                .then(Mono.defer(() -> decide(room, rule, Trigger.MOTION,
+                    snapshot -> RuleEvaluator.motion(snapshot, now()))))
                 .flatMap(decision -> run(room, decision))
                 .onErrorResume(e -> {
                     log.error("The motion rule of the {} failed: {}", room.getValue(), e.toString());
@@ -148,7 +156,7 @@ public class RuleEngine {
 
     //one room of the pass, with its own error handling: one room that fails stops none after it
     private Mono<Void> pass(final RoomName room, final RoomRule rule) {
-        return decide(room, rule, snapshot -> {
+        return decide(room, rule, Trigger.PASS, snapshot -> {
                 final Verdict verdict = RuleEvaluator.tick(snapshot, now());
                 skipped(room, verdict.skipped());
                 return verdict.actions();
@@ -165,6 +173,7 @@ public class RuleEngine {
     private Mono<Decision> decide(
         final RoomName room,
         final RoomRule rule,
+        final Trigger trigger,
         final Function<RoomSnapshot, List<RuleAction>> evaluate
     ) {
         final List<Light> lights = lightRegistry.current().stream().filter(light -> light.room() == room).toList();
@@ -179,6 +188,7 @@ public class RuleEngine {
                     final LocalDateTime now = now();
                     final Map<Long, LocalDateTime> released = new HashMap<>();
                     states.forEach(state -> releaseAfterAmx(room, state));
+                    states.forEach(state -> releaseFailed(room, state, trigger, now));
                     states.forEach(state -> releaseNotTaken(state, released));
                     final RoomSnapshot snapshot = new RoomSnapshot(rule, occupancyTracker.room(room), states.stream()
                         .map(state -> new LightSnapshot(state.light(), state.status(), commandedAt.get(state.light().id())))
@@ -220,6 +230,29 @@ public class RuleEngine {
         waitingForAmx.remove(id, mark);
         if (commandedAt.remove(id, mark)) {
             log.info("Rule of the {}: light {} ({}) is confirmed by the AMX again, its refused command is judged anew",
+                room.getValue(), id, state.light().name());
+        }
+    }
+
+    //A command that failed in the driver on a confirmed light would hold the light until it reports a change, and
+    //a light only the rules switch reports none (HAS-583: hall down got no motion-on for a day after a timeout on
+    //2026-12-03). A fresh motion releases it at once - one command per motion at most; the pass only once it is
+    //older than retry-failed-after, so a dead device is not commanded every minute
+    private void releaseFailed(
+        final RoomName room,
+        final LightState state,
+        final Trigger trigger,
+        final LocalDateTime now
+    ) {
+        final long id = state.light().id();
+        final LocalDateTime mark = failedCommand.get(id);
+        if (mark == null
+            || (trigger == Trigger.PASS && mark.plus(rulesProperties.retryFailedAfter()).isAfter(now))) {
+            return;
+        }
+        failedCommand.remove(id, mark);
+        if (commandedAt.remove(id, mark)) {
+            log.info("Rule of the {}: light {} ({}) failed its command, it is judged anew",
                 room.getValue(), id, state.light().name());
         }
     }
@@ -292,6 +325,9 @@ public class RuleEngine {
                 //now): its mark waits for the AMX to come back (HAS-308)
                 if (!lightStateTracker.isConfirmed(light)) {
                     waitingForAmx.put(light.id(), mark);
+                } else if (e instanceof LightException) {
+                    //failed in the driver - a timeout, an error of the device: no change will come (HAS-583)
+                    failedCommand.put(light.id(), mark);
                 }
                 //the width of the column
                 final String code = e instanceof LightException failure
@@ -332,6 +368,12 @@ public class RuleEngine {
     }
 
     private record LightState(Light light, LightStatus status) {
+    }
+
+    //what started a decision: a fresh motion releases a failed command at once, the pass after a while (HAS-583)
+    private enum Trigger {
+        MOTION,
+        PASS
     }
 
     //what one decision commands, and when it was taken - the mark it left on each light

@@ -293,7 +293,13 @@ Claude implements its tasks here ("zajmij się HAS-n"), as in blinds-service and
     `isConfirmed` is false after it - `FRAME_SERVER_UNAVAILABLE` made the light unknown) keeps its mark while
     the AMX is away (`waitingForAmx`: one refused command, not one a minute) and loses it once the light is
     confirmed again (`releaseAfterAmx`, before the decision) - otherwise the kitchen bar of 2026-10-22, on
-    all along and confirmed on without a change, would never get its auto-off. A failure of a confirmed light
+    all along and confirmed on without a change, would never get its auto-off. **A command that failed in the
+    driver on a confirmed light** (HAS-583: a `LightException` out of `LightCommandService` - a Shelly light that
+    timed out) keeps its mark in `failedCommand` and does not wait for a change, which a light only the rules
+    switch never reports (hall down got no motion-on for 24 h after one timeout on 2026-12-03): **a fresh motion
+    releases it at once** (`releaseFailed`, before the decision - one command per motion at most), **the pass only
+    once it is older than `light.rules.retry-failed-after`** (PT5M, 1-60 min, minutes; `RulesPropertiesTest`), so
+    a dead device is not commanded every minute; one INFO on the release. A command that was sent and answered
     keeps the guard as before. **One more command** (HAS-295, owner 2026-10-20): a command of the rules the light did not take
     (`notTaken(id, RULE)`) is released for the next decision (`releaseNotTaken`) and spent only by a decision
     that sends it (`keepUnusedReleases` puts the guard back otherwise - a missed motion-on is not decided again
