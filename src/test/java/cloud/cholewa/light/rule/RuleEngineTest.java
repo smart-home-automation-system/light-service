@@ -2,6 +2,7 @@ package cloud.cholewa.light.rule;
 
 import cloud.cholewa.home.model.RoomName;
 import cloud.cholewa.light.config.EmptyHouseProperties;
+import cloud.cholewa.light.config.RulesProperties;
 import cloud.cholewa.light.database.model.RuleRunEntity;
 import cloud.cholewa.light.database.repository.RuleRunRepository;
 import cloud.cholewa.light.emptyhouse.HouseState;
@@ -52,6 +53,7 @@ class RuleEngineTest {
 
     private static final ZoneId HOUSE = ZoneId.of("Europe/Warsaw");
     private static final LocalDateTime EVENING = LocalDateTime.of(2026, 10, 19, 20, 0);
+    private static final RulesProperties RULES = new RulesProperties(Duration.ofMinutes(5));
     private static final Light BEDROOM_RELAY = new Light(33, "Wall", RoomName.BEDROOM, KITCHEN_CEILING.vendor(),
         KITCHEN_CEILING.binding(), KITCHEN_CEILING.kind());
     private static final Light HALL_DIMMER = new Light(122, "Dimmer", RoomName.HALL_UP, BEDROOM_CEILING.vendor(),
@@ -86,7 +88,7 @@ class RuleEngineTest {
     private final RuleRunRepository ruleRunRepository = mock(RuleRunRepository.class);
     private final HouseState houseState = mock(HouseState.class);
     private final RuleEngine engine = new RuleEngine(roomRuleService, ruleBook, lightRegistry, lightStateTracker,
-        occupancyTracker, lightCommandService, ruleRunRepository, houseState, new EmptyHouseProperties(true, Duration.ofMinutes(10)), clock);
+        occupancyTracker, lightCommandService, ruleRunRepository, houseState, new EmptyHouseProperties(true, Duration.ofMinutes(10)), RULES, clock);
 
     @BeforeEach
     void setUp() {
@@ -173,16 +175,90 @@ class RuleEngineTest {
         verify(lightCommandService, times(2)).turn(BEDROOM_CEILING.id(), Turn.OFF, CommandSource.RULE);
     }
 
-    //a failure the AMX has nothing to do with - the light confirmed all along - keeps the once-guard
+    //HAS-583: a failure the AMX has nothing to do with - the light confirmed all along - keeps the guard against
+    //the pass within retry-failed-after, so a dead device is not commanded every minute
     @Test
-    void should_keep_the_guard_of_a_failed_command_to_a_confirmed_light() {
+    void should_keep_the_guard_of_a_failed_command_to_a_confirmed_light_within_the_bound() {
         when(lightStateTracker.status(BEDROOM_CEILING)).thenReturn(Mono.just(on("external", EVENING.minusHours(2))));
         when(lightStateTracker.isConfirmed(BEDROOM_CEILING)).thenReturn(true);
         when(lightCommandService.turn(BEDROOM_CEILING.id(), Turn.OFF, CommandSource.RULE))
             .thenReturn(Mono.error(LightException.deviceFailed(BEDROOM_CEILING, new IllegalStateException("timeout"))));
 
         engine.tick().as(StepVerifier::create).verifyComplete();
+        now.set(EVENING.plusMinutes(1));
+        engine.tick().as(StepVerifier::create).verifyComplete();
+        now.set(EVENING.plusMinutes(4));
+        engine.tick().as(StepVerifier::create).verifyComplete();
+
+        verify(lightCommandService, times(1)).turn(BEDROOM_CEILING.id(), Turn.OFF, CommandSource.RULE);
+    }
+
+    //HAS-583: a failed motion-off of a light only the rules switch - it reports no change - is judged anew by the
+    //pass once retry-failed-after is over, and sent again
+    @Test
+    void should_send_a_failed_motion_off_again_after_the_bound() {
+        when(roomRuleService.byRoom()).thenReturn(Mono.just(Map.of(RoomName.HALL_UP, hallRule())));
+        when(lightStateTracker.status(HALL_RELAY)).thenReturn(Mono.just(on("rule", EVENING)));
+        when(lightStateTracker.isConfirmed(HALL_RELAY)).thenReturn(true);
+        when(lightCommandService.turn(HALL_RELAY.id(), Turn.OFF, CommandSource.RULE))
+            .thenReturn(Mono.error(LightException.deviceFailed(HALL_RELAY, new IllegalStateException("timeout"))))
+            .thenReturn(Mono.empty());
+
+        now.set(EVENING.plusMinutes(4));
+        engine.tick().as(StepVerifier::create).verifyComplete();
+        now.set(EVENING.plusMinutes(8));
+        engine.tick().as(StepVerifier::create).verifyComplete();
+        verify(lightCommandService, times(1)).turn(HALL_RELAY.id(), Turn.OFF, CommandSource.RULE);
+
+        now.set(EVENING.plusMinutes(9));
+        engine.tick().as(StepVerifier::create).verifyComplete();
         now.set(EVENING.plusMinutes(10));
+        engine.tick().as(StepVerifier::create).verifyComplete();
+
+        verify(lightCommandService, times(2)).turn(HALL_RELAY.id(), Turn.OFF, CommandSource.RULE);
+        verify(ruleRunRepository).save(new RuleRunEntity(null, "HALL_UP", HALL_RELAY.id(), "off", "motion-off",
+            "DEVICE_FAILED", EVENING.plusMinutes(4)));
+        verify(ruleRunRepository).save(new RuleRunEntity(null, "HALL_UP", HALL_RELAY.id(), "off", "motion-off",
+            null, EVENING.plusMinutes(9)));
+    }
+
+    //HAS-583, hall down of 2026-12-03: a motion-on that timed out is sent again by the next fresh motion, at once -
+    //one command per motion
+    @Test
+    void should_send_a_failed_motion_on_again_at_the_next_fresh_motion() {
+        ruleBook.replace(Map.of(RoomName.HALL_UP, hallRule()));
+        when(lightStateTracker.isConfirmed(HALL_RELAY)).thenReturn(true);
+        when(lightCommandService.turn(HALL_RELAY.id(), Turn.ON, CommandSource.RULE))
+            .thenReturn(Mono.error(LightException.deviceFailed(HALL_RELAY, new IllegalStateException("timeout"))))
+            .thenReturn(Mono.empty());
+
+        engine.motion(RoomName.HALL_UP).as(StepVerifier::create).verifyComplete();
+        verify(lightCommandService, times(1)).turn(HALL_RELAY.id(), Turn.ON, CommandSource.RULE);
+
+        now.set(EVENING.plusSeconds(30));
+        when(occupancyTracker.room(RoomName.HALL_UP)).thenReturn(hallMotion(now.get()));
+        engine.motion(RoomName.HALL_UP).as(StepVerifier::create).verifyComplete();
+        verify(lightCommandService, times(2)).turn(HALL_RELAY.id(), Turn.ON, CommandSource.RULE);
+
+        //sent and answered: the guard holds as before, the next motion sends nothing until the light reports
+        now.set(EVENING.plusMinutes(1));
+        when(occupancyTracker.room(RoomName.HALL_UP)).thenReturn(hallMotion(now.get()));
+        engine.motion(RoomName.HALL_UP).as(StepVerifier::create).verifyComplete();
+
+        verify(lightCommandService, times(2)).turn(HALL_RELAY.id(), Turn.ON, CommandSource.RULE);
+        verify(lightCommandService, times(1)).brightness(HALL_DIMMER.id(), 80, CommandSource.RULE);
+    }
+
+    //HAS-583: a command that was sent and answered is not repeated by the pass, however long the light keeps quiet
+    @Test
+    void should_not_repeat_a_command_that_succeeded() {
+        when(lightStateTracker.status(BEDROOM_CEILING)).thenReturn(Mono.just(on("external", EVENING.minusHours(2))));
+        when(lightStateTracker.isConfirmed(BEDROOM_CEILING)).thenReturn(true);
+
+        engine.tick().as(StepVerifier::create).verifyComplete();
+        now.set(EVENING.plusMinutes(10));
+        engine.tick().as(StepVerifier::create).verifyComplete();
+        now.set(EVENING.plusMinutes(30));
         engine.tick().as(StepVerifier::create).verifyComplete();
 
         verify(lightCommandService, times(1)).turn(BEDROOM_CEILING.id(), Turn.OFF, CommandSource.RULE);
@@ -325,7 +401,7 @@ class RuleEngineTest {
     void should_not_pause_the_rules_when_the_empty_house_is_switched_off() {
         final RuleEngine withoutEmptyHouse = new RuleEngine(roomRuleService, ruleBook, lightRegistry, lightStateTracker,
             occupancyTracker, lightCommandService, ruleRunRepository, houseState,
-            new EmptyHouseProperties(false, Duration.ofMinutes(10)), clock);
+            new EmptyHouseProperties(false, Duration.ofMinutes(10)), RULES, clock);
         withoutEmptyHouse.settleDelay = Duration.ZERO;
         when(houseState.active(any())).thenReturn(true);
         when(lightStateTracker.status(BEDROOM_CEILING)).thenReturn(Mono.just(on("external", EVENING.minusHours(2))));

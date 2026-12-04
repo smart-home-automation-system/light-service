@@ -275,7 +275,9 @@ write of a rule takes effect at once. Commands go through the same drivers with 
 - **Once**: a light gets no second command until it reports a change; a command that failed is not
   repeated every minute - but one refused while the AMX could not confirm the light is judged anew once
   the AMX confirms it again (HAS-308: the kitchen bar, on all along, gets its auto-off after the AMX is
-  back). **One exception** (HAS-295): an Eaton light that answered the status request
+  back) - and one that failed on a light that is known (HAS-583: a Shelly light that timed out, which
+  reports no change afterwards) is judged anew at the next motion of the room at once, and by the pass of
+  every minute after `light.rules.retry-failed-after` (5 minutes). **One exception** (HAS-295): an Eaton light that answered the status request
   with its state from before the command did not take it, and the next decision that sends it gets it
   once more; after a second such answer nothing more until the light reports a change - a broken
   actuator gets two commands at most. Only commands of the rules are sent once more, never those of the

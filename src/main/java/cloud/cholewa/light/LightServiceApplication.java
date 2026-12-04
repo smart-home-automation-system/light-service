@@ -7,6 +7,7 @@ import cloud.cholewa.light.config.LocationProperties;
 import cloud.cholewa.light.config.MonitorProperties;
 import cloud.cholewa.light.config.NotificationConnectionProperties;
 import cloud.cholewa.light.config.OccupancyProperties;
+import cloud.cholewa.light.config.RulesProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -17,6 +18,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
     InternalServiceProperties.class,
     OccupancyProperties.class,
     EmptyHouseProperties.class,
+    RulesProperties.class,
     LocationProperties.class,
     MonitorProperties.class,
     EatonProperties.class

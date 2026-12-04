@@ -47,7 +47,7 @@
 
 		<!--  internal dependencies versions-->
 		<cholewa-commons.version>2.0.0</cholewa-commons.version>
-		<smart-home-sdk.version>1.26.0</smart-home-sdk.version>
+		<smart-home-sdk.version>1.29.0</smart-home-sdk.version>
 		<shelly-client.version>2.7.0</shelly-client.version>
 
 		<!--  external libraries-->
