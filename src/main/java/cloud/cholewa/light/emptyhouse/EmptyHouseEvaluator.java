@@ -18,12 +18,11 @@ import java.util.stream.Stream;
 //  the lights left on by day, the forgotten ones and the simulation's own at night;
 //- never against a person: a light somebody switched after the house became empty - from a wall switch, the
 //  dashboard, the Shelly app; a cleaner or a guest the household registry does not know - is left alone until
-//  the house is occupied again. Before it, the household was there: a light they left on is a forgotten one;
+//  the house is occupied again. Before it, the household was there: a light they left on is a forgotten one.
+//  A change of sauna-service (source sauna, HAS-604) is automatic, as the service's own: no person;
 //- once, as for the rules: a light commanded is not commanded again until it reported a change.
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
 public final class EmptyHouseEvaluator {
-
-    private static final Set<String> OWN_SOURCES = Set.of(CommandSource.RULE.value(), CommandSource.EMPTY_HOUSE.value());
 
     public static List<RuleAction> decide(final List<LightSnapshot> lights, final Set<Long> lit, final boolean night,
                                           final LocalDateTime emptySince) {
@@ -50,7 +49,7 @@ public final class EmptyHouseEvaluator {
             && light.status().changedAt() != null
             && light.status().changedAt().isAfter(emptySince)
             && light.status().source() != null
-            && !OWN_SOURCES.contains(light.status().source());
+            && !CommandSource.automatic(light.status().source());
     }
 
     private static boolean free(final LightSnapshot light) {

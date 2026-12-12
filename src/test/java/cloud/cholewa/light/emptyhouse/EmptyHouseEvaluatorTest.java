@@ -62,6 +62,14 @@ class EmptyHouseEvaluatorTest {
         assertThat(EmptyHouseEvaluator.decide(lights, Set.of(BEDROOM_CEILING.id()), true, EMPTY_SINCE)).isEmpty();
     }
 
+    //sauna-service (HAS-604) is no person: a light it coloured after the house became empty is switched off by day
+    @Test
+    void should_switch_off_a_light_sauna_service_switched_after_the_house_became_empty() {
+        assertThat(EmptyHouseEvaluator.decide(List.of(light(KITCHEN_CEILING, true, "sauna", EMPTY_SINCE.plusMinutes(20))),
+            Set.of(), false, EMPTY_SINCE))
+            .containsExactly(new RuleAction(KITCHEN_CEILING, false, RuleReason.EMPTY_HOUSE, null));
+    }
+
     @Test
     void should_leave_a_light_that_is_as_it_should_be() {
         assertThat(EmptyHouseEvaluator.decide(List.of(light(KITCHEN_CEILING, true, "empty-house", NOW.minusMinutes(5))),
