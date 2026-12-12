@@ -18,14 +18,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 
 //What the rule of a room makes of the room as it is now (HAS-262): pure, from the rule, the occupancy, the
 //lights with their state and the clock - no I/O, pinned by RuleEvaluatorTest. The engine never fights a
 //person and never acts on a room it cannot judge:
-//- a manual hold: a light whose last change was not this service's (a wall switch, the Shelly app, an AMX
-//  panel, the dashboard) is left alone for manualHoldMinutes after that change - derived from the state,
-//  so it survives a restart with the state;
+//- a manual hold: a light whose last change was not automatic (CommandSource.automatic - the rules, the empty
+//  house, sauna-service since HAS-604) - a wall switch, the Shelly app, an AMX panel, the dashboard,
+//  safety-service - is left alone for manualHoldMinutes after that change - derived from the state, so it
+//  survives a restart with the state;
 //- once: a light this service sent a command to is not sent another until it reported a change - an
 //  unreachable light is not commanded every minute;
 //- auto-off: every light that is on, or not known to be off (HAS-308), and not held goes off autoOffDelayMinutes
@@ -44,9 +44,6 @@ public final class RuleEvaluator {
 
     //a motion older than this is history - a read of a gateway after a start brings the last motion it heard
     static final Duration FRESH_MOTION = Duration.ofMinutes(2);
-
-    //the sources of this service's own commands; every other change is a person's or a device's
-    private static final Set<String> OWN_SOURCES = Set.of(CommandSource.RULE.value(), CommandSource.EMPTY_HOUSE.value());
 
     /** What the engine knows of a room: its rule, its occupancy and its lights. */
     public record RoomSnapshot(RoomRule rule, RoomOccupancy occupancy, List<LightSnapshot> lights) {
@@ -132,7 +129,7 @@ public final class RuleEvaluator {
      * null when nothing holds it - no rule, no change known, or a change of this service.
      */
     public static LocalDateTime heldUntil(final LightStatus status, final RoomRule rule) {
-        if (rule == null || status.changedAt() == null || status.source() == null || OWN_SOURCES.contains(status.source())) {
+        if (rule == null || status.changedAt() == null || status.source() == null || CommandSource.automatic(status.source())) {
             return null;
         }
         return status.changedAt().plusMinutes(rule.manualHoldMinutes());

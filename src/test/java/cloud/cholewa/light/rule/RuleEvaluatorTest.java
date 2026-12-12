@@ -195,6 +195,15 @@ class RuleEvaluatorTest {
             assertThat(RuleEvaluator.tick(room, EVENING).actions()).hasSize(2);
         }
 
+        //sauna-service colours the lights of the sauna (HAS-604): automatic, no person - it starts no hold
+        @Test
+        void should_hold_nothing_sauna_service_switched() {
+            final RoomSnapshot room = bedroom(empty(EVENING.minusHours(1), null),
+                light(BEDROOM_CEILING, on("sauna", EVENING.minusMinutes(1))));
+
+            assertThat(RuleEvaluator.tick(room, EVENING).actions()).hasSize(1);
+        }
+
         @Test
         void should_keep_a_held_light_through_a_motion() {
             final RoomSnapshot room = hall(motionOnly(EVENING, 5.0),
@@ -211,6 +220,8 @@ class RuleEvaluatorTest {
 
             assertThat(RuleEvaluator.heldUntil(on("external", EVENING), rule)).isEqualTo(EVENING.plusMinutes(30));
             assertThat(RuleEvaluator.heldUntil(on("rule", EVENING), rule)).isNull();
+            assertThat(RuleEvaluator.heldUntil(on("sauna", EVENING), rule)).isNull();
+            assertThat(RuleEvaluator.heldUntil(on("safety", EVENING), rule)).isEqualTo(EVENING.plusMinutes(30));
             assertThat(RuleEvaluator.heldUntil(LightStatus.unknown(), rule)).isNull();
             assertThat(RuleEvaluator.heldUntil(on("external", EVENING), null)).isNull();
         }

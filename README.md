@@ -151,8 +151,11 @@ Everything is non-blocking (Spring WebFlux / Reactor):
 
 Base path `/home/light` (`spring.webflux.base-path`), routed by `api-gateway-service` >= 0.8.0
 (`/home/light`, `/home/light/**`, every method - HAS-265). Every command answers **202** once the device (or `amx-service`) took it - never once
-the light is on. `source` is `dashboard` (the default), `rule`, `empty-house` or `safety` (safety-service at a fire
-alarm, HAS-465 - held like a person's change); every value is taken exactly as written.
+the light is on. `source` is `dashboard` (the default), `rule`, `empty-house`, `safety` (safety-service at a fire
+alarm, HAS-465 - held like a person's change) or `sauna` (sauna-service colouring the lights of the sauna, HAS-604 -
+automatic like `rule` and `empty-house`: no manual hold, and the empty house may switch the light off); every value is
+taken exactly as written. **The room `sauna` has no room rule, and must not get one**: auto-off and motion-on there
+would fight the colours sauna-service sets.
 
 | Method | Path | Parameters / body | Answer |
 |---|---|---|---|

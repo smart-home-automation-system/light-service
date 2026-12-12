@@ -28,8 +28,8 @@ Claude implements its tasks here ("zajmij się HAS-n"), as in blinds-service and
 - Uses libraries (Spring Boot 4.2.0 since HAS-529 - `spring-boot-starter-rabbitmq`, the broker of the second
   connection from `RabbitConnectionDetails`): `cholewa-commons` 2.0.0 (pool, error contract, `DownstreamErrors`, connection
   names, `NotificationPublisher`, `cholewa.required-properties`, Logbook in the reactive chain, the
-  scheduler pool and `ScheduledPass`), `smart-home-sdk` 1.26.0
-  (`SmartDevice` and `LightKind` of the registry; a zone as the channel of a presence sensor), `shelly-client` 2.7.0 (`ShellyGen1Client`,
+  scheduler pool and `ScheduledPass`), `smart-home-sdk` 1.31.0
+  (`SmartDevice` and `LightKind` of the registry; a zone as the channel of a presence sensor), `shelly-client` 2.9.0 (`ShellyGen1Client`,
   `ShellyRpcClient`; their calls reach Logbook through the injected builder, HAS-302).
 - Database: own database `home-automation-light`, pool `database.pool.max-size: 2` (2 of the
   26 of the 47 of the managed PostgreSQL allotted to the services, see `organization.md`), pinned by
@@ -91,7 +91,11 @@ Claude implements its tasks here ("zajmij się HAS-n"), as in blinds-service and
   the empty house call the service in-process. **`safety`** (HAS-465) is safety-service switching the lights on
   at a fire alarm: not one of the service's own sources (`rule`, `empty-house`), so its change is held like a
   person's (`manualHoldMinutes` of the room rule) and the empty house leaves it alone - no special case, the
-  rule of every foreign source.
+  rule of every foreign source. **`sauna`** (HAS-604, owner 2026-12-11) is sauna-service colouring the two lights of
+  the sauna (127, 128) by its cabin: **automatic**, like `rule` and `empty-house` - its change starts no manual hold
+  and the empty house may act against it (switch it off by day, light it in the simulation). The automatic sources are
+  one set, `CommandSource.automatic`, read by `RuleEvaluator` and `EmptyHouseEvaluator`; `CommandSourceTest` pins the
+  names. The room `sauna` has no room rule (checked 2026-12-11) - one there would fight sauna-service.
 - **The codes of `LightError` are wire contract** (`LightErrorTest`); a new or renamed code
   needs a text in the dashboard.
 - **The state (HAS-259) is merged in `LightStateTracker`**, in memory; `decide()` is pure and holds
@@ -284,7 +288,7 @@ Claude implements its tasks here ("zajmij się HAS-n"), as in blinds-service and
     engine's copy of the rules**: every write of `RoomRuleService` puts its answer there at once, a pass that
     read before a write may bring the old rule back for a minute.
   - **The manual hold is derived from the state, not stored**: a light whose last change has a source other
-    than `rule` / `empty-house` (a wall switch, the Shelly app, an AMX panel, the dashboard, `safety`, `external`) is held
+    than `rule` / `empty-house` / `sauna` (a wall switch, the Shelly app, an AMX panel, the dashboard, `safety`, `external`) is held
     for the room's `manualHoldMinutes` from its `changedAt` - so it survives a restart with `light_state`.
     The reads answer it as `heldUntil` while it lasts (by the `RuleBook`; left out with no rule).
   - **Once**: a light the engine sent a command to gets no other until it reports a change (`changedAt` after the

@@ -2,16 +2,20 @@ package cloud.cholewa.light.model;
 
 import java.util.Arrays;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Who asked for a command, by the value of the {@code source} parameter: a person on the dashboard,
- * a rule of a room, the empty house, or safety-service at a fire alarm (HAS-465). Written to the log of
- * every command; the state of a light takes it with HAS-259. Every source but {@code rule} and
- * {@code empty-house} is not this service's own: its change is held like a person's (the manual hold of
- * the room rule) and the empty house never acts against it.
+ * a rule of a room, the empty house, safety-service at a fire alarm (HAS-465) or sauna-service colouring
+ * the lights of the sauna by its cabin (HAS-604). Written to the log of every command and to the state of
+ * the light. {@code rule}, {@code empty-house} and {@code sauna} are automatic: their change starts no
+ * manual hold and the empty house may act against it. Every other source - {@code safety} among them - is
+ * held like a person's change (the manual hold of the room rule) and the empty house never acts against it.
  */
 public enum CommandSource {
-    DASHBOARD("dashboard"), RULE("rule"), EMPTY_HOUSE("empty-house"), SAFETY("safety");
+    DASHBOARD("dashboard"), RULE("rule"), EMPTY_HOUSE("empty-house"), SAFETY("safety"), SAUNA("sauna");
+
+    private static final Set<String> AUTOMATIC = Set.of(RULE.value, EMPTY_HOUSE.value, SAUNA.value);
 
     private final String value;
 
@@ -25,5 +29,10 @@ public enum CommandSource {
 
     public static Optional<CommandSource> ofParameter(final String parameter) {
         return Arrays.stream(values()).filter(source -> source.value.equals(parameter)).findFirst();
+    }
+
+    /** Whether the source of a state - any word, a device's included - is an automatic one, not a person's. */
+    public static boolean automatic(final String source) {
+        return source != null && AUTOMATIC.contains(source);
     }
 }
